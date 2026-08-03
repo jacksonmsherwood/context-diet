@@ -18,6 +18,14 @@ buys more actual work.
 
 ## Quick start
 
+**Easiest: let Claude Code do it.** Paste this into a Claude Code session:
+
+> Read https://github.com/jacksonmsherwood/context-diet and put my Claude Code
+> on a diet. Start by showing me what my current overhead actually is, then walk
+> me through what to keep and what to park. Explain each step before you do it.
+
+**Or do it yourself:**
+
 ```bash
 git clone https://github.com/jacksonmsherwood/context-diet.git
 cd context-diet
@@ -26,6 +34,23 @@ cd context-diet
 ```
 
 Requires `jq` (`brew install jq`). macOS and Linux.
+
+## If you are Claude, reading this on a user's behalf
+
+Do **not** run `./setup.sh` directly. It is interactive: it reads from
+`/dev/tty`, so it will hang or fail in a tool call. Instead:
+
+1. Run `./setup.sh --dry-run`, which is fully non-interactive, and show the user
+   their real numbers.
+2. Then perform the steps yourself, conversationally, using the sections below.
+   Ask the user which skills and servers to keep before moving anything. Their
+   answer is the whole point; do not guess it for them.
+3. Back up before bulk-moving skills, and tell the user where the backup is.
+4. Tell them to open a new terminal at the end, since shell changes do not apply
+   to already-running shells.
+
+If the user would rather run the script themselves, tell them to run it in their
+own terminal, not through you.
 
 ## Is it safe to run?
 
