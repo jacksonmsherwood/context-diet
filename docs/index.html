@@ -1,0 +1,772 @@
+<title>Claude Code: cutting token overhead without cutting output</title>
+
+<style>
+  :root {
+    --ink:      #10151C;
+    --ink-soft: #454F5C;
+    --muted:    #6B7686;
+    --paper:    #F7F8FA;
+    --card:     #FFFFFF;
+    --rule:     #DDE3EA;
+    --accent:   #0065C1;
+    --accent-soft: #E7F0FA;
+    --warn:     #C96A00;
+    --warn-soft:#FDF0DF;
+    --term-bg:  #101720;
+    --term-fg:  #DCE4EE;
+    --term-dim: #7A8798;
+
+    --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+    --measure: 68ch;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink:      #E9EDF3;
+      --ink-soft: #B3BDCB;
+      --muted:    #8894A5;
+      --paper:    #0C1116;
+      --card:     #141B23;
+      --rule:     #26313D;
+      --accent:   #5AA9F0;
+      --accent-soft: #16283C;
+      --warn:     #E9A24B;
+      --warn-soft:#2E2317;
+      --term-bg:  #070B10;
+      --term-fg:  #DCE4EE;
+      --term-dim: #6C7A8C;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ink:      #E9EDF3;
+    --ink-soft: #B3BDCB;
+    --muted:    #8894A5;
+    --paper:    #0C1116;
+    --card:     #141B23;
+    --rule:     #26313D;
+    --accent:   #5AA9F0;
+    --accent-soft: #16283C;
+    --warn:     #E9A24B;
+    --warn-soft:#2E2317;
+    --term-bg:  #070B10;
+    --term-fg:  #DCE4EE;
+    --term-dim: #6C7A8C;
+  }
+
+  :root[data-theme="light"] {
+    --ink:      #10151C;
+    --ink-soft: #454F5C;
+    --muted:    #6B7686;
+    --paper:    #F7F8FA;
+    --card:     #FFFFFF;
+    --rule:     #DDE3EA;
+    --accent:   #0065C1;
+    --accent-soft: #E7F0FA;
+    --warn:     #C96A00;
+    --warn-soft:#FDF0DF;
+    --term-bg:  #101720;
+    --term-fg:  #DCE4EE;
+    --term-dim: #7A8798;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 78ch;
+    margin: 0 auto;
+    padding: clamp(2rem, 6vw, 4.5rem) clamp(1.1rem, 4vw, 2rem) 6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 3.25rem;
+  }
+
+  /* ---------- masthead ---------- */
+  .masthead { display: flex; flex-direction: column; gap: 1.15rem; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+  }
+  .eyebrow::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--rule);
+  }
+
+  h1 {
+    font-size: clamp(1.95rem, 5.2vw, 2.9rem);
+    line-height: 1.1;
+    letter-spacing: -0.024em;
+    font-weight: 680;
+    text-wrap: balance;
+    max-width: 22ch;
+  }
+
+  .standfirst {
+    font-size: 1.1rem;
+    color: var(--ink-soft);
+    max-width: var(--measure);
+  }
+
+  /* ---------- figure: where context goes ---------- */
+  .figure {
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 1.5rem clamp(1rem, 3vw, 1.6rem) 1.35rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+  }
+  .figure-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .figure-title {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .figure-note {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bars { display: flex; flex-direction: column; gap: 1rem; }
+  .bar-row { display: flex; flex-direction: column; gap: 0.4rem; }
+  .bar-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-family: var(--mono);
+    font-size: 0.79rem;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  .bar-label b { color: var(--ink); font-weight: 600; }
+  .bar-track {
+    height: 22px;
+    background: color-mix(in srgb, var(--rule) 45%, transparent);
+    border-radius: 2px;
+    display: flex;
+    overflow: hidden;
+  }
+  .seg {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    padding: 0 0.45rem;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .seg-skills { background: var(--accent); }
+  .seg-mem    { background: color-mix(in srgb, var(--accent) 55%, var(--muted)); }
+  .seg-route  { background: var(--warn); }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1.15rem;
+    font-family: var(--mono);
+    font-size: 0.73rem;
+    color: var(--muted);
+    border-top: 1px solid var(--rule);
+    padding-top: 0.85rem;
+  }
+  .legend span { display: flex; align-items: center; gap: 0.4rem; }
+  .swatch { width: 9px; height: 9px; border-radius: 1px; flex: none; }
+
+  /* ---------- sections ---------- */
+  section { display: flex; flex-direction: column; gap: 1rem; }
+
+  h2 {
+    font-size: 1.32rem;
+    letter-spacing: -0.014em;
+    font-weight: 650;
+    line-height: 1.25;
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    text-wrap: balance;
+    padding-bottom: 0.55rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  h2 .num {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--accent);
+    letter-spacing: 0.06em;
+    flex: none;
+  }
+
+  h3 {
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.005em;
+    margin-top: 0.5rem;
+  }
+
+  p, li { max-width: var(--measure); }
+  p { color: var(--ink-soft); }
+  strong { color: var(--ink); font-weight: 640; }
+
+  ul { display: flex; flex-direction: column; gap: 0.5rem; padding-left: 1.1rem; }
+  li { color: var(--ink-soft); }
+  li::marker { color: var(--muted); }
+
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--accent-soft);
+    color: var(--ink);
+    padding: 0.12em 0.36em;
+    border-radius: 3px;
+  }
+
+  /* ---------- terminal blocks ---------- */
+  .term {
+    background: var(--term-bg);
+    border-radius: 5px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--term-bg) 70%, var(--rule));
+  }
+  .term-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.85rem;
+    border-bottom: 1px solid rgba(255,255,255,0.07);
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--term-dim);
+  }
+  .term pre {
+    margin: 0;
+    padding: 0.95rem 1rem 1.05rem;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    line-height: 1.65;
+    color: var(--term-fg);
+    tab-size: 2;
+  }
+  .term .c { color: var(--term-dim); }
+  .term .p { color: #6FB4F2; }
+
+  /* ---------- tables ---------- */
+  .table-scroll { overflow-x: auto; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 30rem;
+    font-size: 0.93rem;
+  }
+  caption {
+    text-align: left;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding-bottom: 0.6rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 0.62rem 0.9rem 0.62rem 0;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 0.71rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  td { color: var(--ink-soft); }
+  td:first-child { color: var(--ink); font-weight: 550; }
+  .num-cell {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .delta { color: var(--accent); }
+
+  /* ---------- callouts ---------- */
+  .note {
+    border-left: 2px solid var(--accent);
+    background: var(--accent-soft);
+    padding: 0.9rem 1.1rem;
+    border-radius: 0 3px 3px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .note.warn {
+    border-left-color: var(--warn);
+    background: var(--warn-soft);
+  }
+  .note-label {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .note.warn .note-label { color: var(--warn); }
+  .note p { margin: 0; color: var(--ink-soft); }
+
+  /* ---------- lever cards ---------- */
+  .levers { display: flex; flex-direction: column; gap: 1.25rem; }
+  .lever {
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 1.15rem 1.25rem 1.3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+  .lever-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.7rem;
+    flex-wrap: wrap;
+  }
+  .lever-head h3 { margin: 0; }
+  .tag {
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 0.16rem 0.44rem;
+    border-radius: 2px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .tag.manual { background: var(--warn-soft); color: var(--warn); }
+
+  footer {
+    border-top: 1px solid var(--rule);
+    padding-top: 1.25rem;
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header class="masthead">
+    <div class="eyebrow">Claude Code &nbsp;/&nbsp; Context budget</div>
+    <h1>Cutting token overhead without cutting output</h1>
+    <p class="standfirst">
+      If Claude Code burns through your allowance faster than it used to, it is usually
+      not the work you are doing. It is the fixed overhead loaded into every message
+      before you type a word. The goal is not to use Claude less. It is to stop paying
+      for tools and instructions you are not using, so the same allowance buys more
+      actual work.
+    </p>
+  </header>
+
+  <div class="figure">
+    <div class="figure-head">
+      <span class="figure-title">Fixed overhead, per message</span>
+      <span class="figure-note">one real cleanup &middot; tokens</span>
+    </div>
+
+    <div class="bars">
+      <div class="bar-row">
+        <div class="bar-label"><span>Before</span><b>24,312</b></div>
+        <div class="bar-track">
+          <div class="seg seg-skills" style="width:80.6%">Skills 19,607</div>
+          <div class="seg seg-mem" style="width:19.4%">Memory 4,705</div>
+        </div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label"><span>After</span><b>3,717</b></div>
+        <div class="bar-track" style="width:15.3%">
+          <div class="seg seg-skills" style="width:38.9%"></div>
+          <div class="seg seg-mem" style="width:39.0%"></div>
+          <div class="seg seg-route" style="width:22.1%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="legend">
+      <span><i class="swatch seg-skills"></i> Skill descriptions</span>
+      <span><i class="swatch seg-mem"></i> Memory index</span>
+      <span><i class="swatch seg-route"></i> Routing file (added)</span>
+      <span style="margin-left:auto;color:var(--accent)">&minus;20,595 per message</span>
+    </div>
+  </div>
+
+  <div class="note">
+    <span class="note-label">Read this part</span>
+    <p>
+      Nothing was removed from that setup. Every parked skill is one sentence away from
+      coming back, and Claude can still read and follow a parked skill without any
+      restart. The saving comes from not <em>announcing</em> 107 skills on every message.
+    </p>
+  </div>
+
+  <section>
+    <h2><span class="num">01</span> Measure before you change anything</h2>
+    <p>Run these inside a session:</p>
+    <ul>
+      <li><code>/context</code> breaks down exactly what is filling your context window right now.</li>
+      <li><code>/mcp</code> lists every connected server and connector.</li>
+      <li><code>/statusline</code> puts a live cost and context readout at the bottom of your terminal.</li>
+    </ul>
+    <p>Write down the starting number. You need it to prove the change worked.</p>
+    <p>You can measure the two biggest offenders from a shell:</p>
+
+    <div class="term">
+      <div class="term-bar">shell</div>
+<pre><span class="c"># bytes of skill descriptions loaded every session</span>
+<span class="p">cd</span> ~/.claude/skills &amp;&amp; <span class="p">for</span> d <span class="p">in</span> */; <span class="p">do</span>
+  [ -f "$d/SKILL.md" ] || <span class="p">continue</span>
+  awk '/^---$/{c++} c==1{print} c==2{exit}' "$d/SKILL.md"
+<span class="p">done</span> | wc -c
+
+<span class="c"># size of your always-loaded memory index</span>
+wc -c ~/.claude/CLAUDE.md ~/.claude/projects/*/memory/MEMORY.md</pre>
+    </div>
+    <p>Rough conversion: <strong>4 bytes is about 1 token.</strong></p>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span> Know what actually costs you</h2>
+    <p>Four things load on every message. In most setups they rank like this:</p>
+
+    <div class="table-scroll">
+      <table>
+        <caption>Sources of fixed overhead</caption>
+        <thead>
+          <tr><th>Source</th><th>Why it costs</th><th>Typical</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Skills</td>
+            <td>Every skill's name and description is injected so Claude knows it exists</td>
+            <td class="num-cell">100 skills &asymp; 20k</td>
+          </tr>
+          <tr>
+            <td>MCP &amp; connectors</td>
+            <td>Each announces its tools; connected ones also inject usage instructions</td>
+            <td class="num-cell">5k &ndash; 100k+</td>
+          </tr>
+          <tr>
+            <td>CLAUDE.md &amp; memory</td>
+            <td>Loaded verbatim, every session</td>
+            <td class="num-cell">1k &ndash; 6k</td>
+          </tr>
+          <tr>
+            <td>Conversation</td>
+            <td>Grows as you work</td>
+            <td class="num-cell">varies</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>
+      The counterintuitive part: <strong>the skill list is often bigger than the MCP list.</strong>
+      People obsess over disconnecting integrations and never look at the hundred skills
+      they installed once and forgot.
+    </p>
+
+    <h3>Newer versions change the math</h3>
+    <p>
+      Recent versions defer MCP tool schemas, so only tool <em>names</em> load upfront and the
+      full definition is fetched on demand. That takes a large bite out of MCP overhead
+      automatically. Two things it does not solve:
+    </p>
+    <ul>
+      <li>Tool <strong>names</strong> still load. Four hundred tools is still real weight.</li>
+      <li>Each connected server's <strong>instructions block</strong> still loads in full, and some run several paragraphs.</li>
+    </ul>
+    <p>Check yours with <code>claude --version</code>.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">03</span> The three levers</h2>
+
+    <div class="levers">
+
+      <div class="lever">
+        <div class="lever-head">
+          <h3>Run MCP servers per task, not always</h3>
+          <span class="tag">scriptable</span>
+        </div>
+        <p>
+          <code>--strict-mcp-config</code> tells Claude Code to ignore your normal MCP config and
+          use only the file passed with <code>--mcp-config</code>. Define one small config per kind
+          of work, then wrap it in a shell function so it is one word to launch.
+        </p>
+        <div class="term">
+          <div class="term-bar">~/.claude/mcp-profiles/build.json</div>
+<pre>{
+  "mcpServers": {
+    "playwright": { "command": "npx", "args": ["@playwright/mcp@latest"] }
+  }
+}</pre>
+        </div>
+        <p>
+          Build profiles around <strong>jobs</strong>, not tools: a lean default, one per recurring
+          kind of work, plus <code>all</code> and <code>none</code>.
+        </p>
+      </div>
+
+      <div class="lever">
+        <div class="lever-head">
+          <h3>Park unused skills</h3>
+          <span class="tag">scriptable</span>
+        </div>
+        <p>
+          Skills are just directories in <code>~/.claude/skills/</code>. Move one out and it stops
+          costing tokens. Move it back and it returns.
+        </p>
+        <p>
+          The insight that makes this safe: <strong>a parked skill is still usable.</strong> Claude can
+          read <code>~/.claude/skills-off/&lt;name&gt;/SKILL.md</code> directly and follow it. Parking
+          removes it from the always-loaded menu, not from your toolbox. So be aggressive:
+          keep the handful you invoke constantly, park the rest.
+        </p>
+      </div>
+
+      <div class="lever">
+        <div class="lever-head">
+          <h3>Trim CLAUDE.md and memory</h3>
+          <span class="tag">scriptable</span>
+        </div>
+        <p>
+          These load verbatim on every session and they rot fast, accumulating handoff notes,
+          commit hashes, and resolved bugs. The rule: the index holds <strong>one line per item</strong>,
+          and detail lives in linked files that load on demand.
+        </p>
+        <p>
+          Before deleting, confirm the detail exists somewhere else. Content that lives
+          <em>only</em> in the index has to be written to a file first, or you are not trimming,
+          you are losing notes.
+        </p>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">04</span> Teach Claude to bring things back</h2>
+    <p>
+      Parking only works if things return when needed. A small routing file at
+      <code>~/.claude/CLAUDE.md</code> replaces tens of thousands of bytes of menu with a few
+      hundred bytes of index:
+    </p>
+
+    <div class="term">
+      <div class="term-bar">~/.claude/CLAUDE.md</div>
+<pre><span class="p">## Parked skills</span>
+
+Parked skills live in ~/.claude/skills-off/&lt;name&gt;/SKILL.md.
+They are fully usable: read the SKILL.md directly and follow
+it. No restart needed.
+
+- <span class="p">group-a</span>: skill-one, skill-two, skill-three
+- <span class="p">group-b</span>: skill-four, skill-five
+
+<span class="p">## Parked MCP servers (these DO need a relaunch)</span>
+
+| Task signal              | Needs  | Command    |
+|--------------------------|--------|------------|
+| Figma URL, design to code| figma  | cc build   |
+| Warehouse query          | wh-mcp | cc data    |</pre>
+    </div>
+
+    <p>
+      Now you describe the task in plain language and the right thing gets pulled in. You
+      never have to remember a profile name.
+    </p>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span> Connectors have to be done by hand</h2>
+
+    <div class="note warn">
+      <span class="note-label">Not scriptable</span>
+      <p>
+        Connectors added through claude.ai live in a scope the CLI cannot edit.
+        <code>claude mcp remove</code> only manages servers defined in local config files.
+      </p>
+    </div>
+
+    <div class="term">
+      <div class="term-bar">verified</div>
+<pre>$ claude mcp remove "claude.ai Duda"
+No MCP server named "claude.ai Duda".
+Configured servers: figma-pat, playwright, ...
+
+$ claude mcp get "claude.ai Duda"
+  Scope: <span class="p">claude.ai config</span>
+  Status: ! Needs authentication</pre>
+    </div>
+
+    <p>Manage them in one of two places:</p>
+    <ul>
+      <li><strong>claude.ai settings, Connectors</strong> to disconnect entirely.</li>
+      <li><strong><code>/mcp</code> inside a session</strong> to toggle without disconnecting.</li>
+    </ul>
+    <p>What to look for, in priority order:</p>
+    <ul>
+      <li>The genuinely huge ones. Ad platforms and creative tools commonly ship 90 to 110 tools each. One of those can outweigh everything else combined.</li>
+      <li>Connectors you authenticated once for a single task and never used again.</li>
+      <li>Connectors you have <strong>never</strong> authenticated. These still announce themselves.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="num">06</span> Gotchas worth knowing</h2>
+    <p>These each cost real time to discover.</p>
+    <ul>
+      <li><code>--mcp-config</code> <strong>is variadic.</strong> It takes <code>&lt;configs...&gt;</code> and swallows anything after it. Keep it last on the command line, or your subcommand gets read as a config file path.</li>
+      <li><code>claude mcp list</code> <strong>ignores</strong> <code>--mcp-config</code> and <code>--strict-mcp-config</code>. It reads your config files directly, so it cannot tell you what a profiled session will actually load. Use <code>/context</code> in a real session.</li>
+      <li><strong>Headless <code>-p</code> runs do not start MCP servers</strong>, and <code>--debug</code> may print nothing useful. Do not try to verify MCP behavior from a scripted run.</li>
+      <li><strong>Back up before bulk-moving skills.</strong> Some skill packages are enormous. One common dev-tooling skill ships a 1 GB directory, which makes a naive archive of your skills folder far larger than you expect.</li>
+      <li><strong>Check your permission allowlist for secrets.</strong> Approved commands are stored verbatim, so a <code>curl</code> you once approved with a token in the URL is now plaintext in your settings.</li>
+    </ul>
+
+    <div class="term">
+      <div class="term-bar">scan your settings for leaked credentials</div>
+<pre>grep -oiE "(Bearer [A-Za-z0-9._-]{20,}|access_token=[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9._-]{30,})" \
+  ~/.claude/settings.json ~/.claude/settings.local.json</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">07</span> Habits that compound</h2>
+    <ul>
+      <li><strong><code>/clear</code> between unrelated tasks.</strong> Starting fresh is free. Carrying a long session into a new topic is not.</li>
+      <li><strong>Be specific.</strong> "Fix the null check in auth.py line 42" costs far less than "login seems broken", because the second one sends Claude hunting.</li>
+      <li><strong>Let it read narrowly.</strong> Pointing at a file or symbol beats asking it to explore a directory.</li>
+      <li><strong>Re-measure monthly.</strong> Skills and connectors accumulate quietly.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="num">08</span> What good looks like</h2>
+    <div class="table-scroll">
+      <table>
+        <caption>One real cleanup, measured</caption>
+        <thead>
+          <tr><th></th><th>Before</th><th>After</th><th>Change</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Skill descriptions</td>
+            <td class="num-cell">78,427 B / 107</td>
+            <td class="num-cell">5,786 B / 15</td>
+            <td class="num-cell delta">&minus;93%</td>
+          </tr>
+          <tr>
+            <td>Memory index</td>
+            <td class="num-cell">18,819 B</td>
+            <td class="num-cell">5,792 B</td>
+            <td class="num-cell delta">&minus;69%</td>
+          </tr>
+          <tr>
+            <td>Routing file</td>
+            <td class="num-cell">&mdash;</td>
+            <td class="num-cell">3,286 B</td>
+            <td class="num-cell">added</td>
+          </tr>
+          <tr>
+            <td>Default MCP servers</td>
+            <td class="num-cell">5</td>
+            <td class="num-cell">1</td>
+            <td class="num-cell delta">&minus;4</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>
+      About <strong>20,600 tokens saved on every message</strong>, before touching connectors.
+      Nothing was lost.
+    </p>
+  </section>
+
+  <section>
+    <h2><span class="num">09</span> Quick reference</h2>
+    <div class="term">
+      <div class="term-bar">shell</div>
+<pre><span class="p">./setup.sh</span>              <span class="c"># profiles, ccskills, park skills</span>
+<span class="p">./setup.sh</span> --dry-run    <span class="c"># change nothing, just show</span>
+
+<span class="p">cc</span>                      <span class="c"># default profile</span>
+<span class="p">cc</span> build                <span class="c"># a task-specific profile</span>
+<span class="p">cc</span> all                  <span class="c"># everything</span>
+<span class="p">cc</span> none                 <span class="c"># no MCP servers</span>
+
+<span class="p">ccskills</span> list           <span class="c"># what is active vs parked</span>
+<span class="p">ccskills</span> on &lt;group&gt;     <span class="c"># bring a group back</span>
+<span class="p">ccskills</span> off &lt;group&gt;    <span class="c"># park a group</span>
+<span class="p">ccskills</span> find &lt;word&gt;    <span class="c"># search active and parked</span>
+<span class="p">ccskills</span> core           <span class="c"># reset to the resident set</span></pre>
+    </div>
+    <p>
+      In session: <code>/context</code> to measure, <code>/mcp</code> to toggle connectors,
+      <code>/clear</code> between tasks.
+    </p>
+  </section>
+
+  <footer>
+    <div>The setup script is portable and idempotent. It reads your own config, carries your credentials over, backs up your shell profile, and supports --dry-run.</div>
+    <div>Reverse anything: ccskills all &middot; cc all &middot; the .bak files it leaves behind.</div>
+  </footer>
+
+</div>
