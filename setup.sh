@@ -225,6 +225,11 @@ else
 # --- cc: claude code profile launcher ---
 # `cc` launches with the base MCP profile. `cc <name>` picks another.
 # `cc none` runs with zero MCP servers. Profiles: ~/.claude/mcp-profiles/
+#
+# This launcher deliberately adds NO permission flags. Claude Code's normal
+# approval prompts stay exactly as they are. If you personally want extra
+# flags, set CC_CLAUDE_FLAGS in your shell profile, e.g.
+#   export CC_CLAUDE_FLAGS="--model opus"
 export PATH="$HOME/.claude/bin:$PATH"
 cc() {
   local profile="${1:-base}" dir="$HOME/.claude/mcp-profiles" args
@@ -237,7 +242,7 @@ cc() {
     ls "$dir" 2>/dev/null | sed 's/\.json$//; s/^/  /' >&2; return 1
   fi
   # NOTE: --mcp-config is variadic, so it must stay last on the line.
-  claude --dangerously-skip-permissions $args
+  claude ${CC_CLAUDE_FLAGS:-} $args
 }
 # --- end cc launcher ---
 RCBLOCK

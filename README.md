@@ -41,8 +41,13 @@ network calls. Specifically:
   There are no defaults imposed on you.
 - **Credentials are copied, never printed.** Profiles are generated from your
   existing `~/.claude.json` with `chmod 600`, so you never re-enter a key.
-- **It scans your settings for leaked credentials** and tells you if it finds
-  any. It does not transmit anything, anywhere.
+- **It scans your settings for leaked credentials** and reports only a count and
+  where to look. It never prints the secret and never transmits anything.
+- **It changes no security settings.** The `cc` launcher adds no permission
+  flags, so Claude Code's normal approval prompts behave exactly as before. If
+  you want your own flags, set `CC_CLAUDE_FLAGS` yourself.
+- **No network calls.** The script never fetches anything. Every change is to
+  `~/.claude/` and one clearly marked block in your shell profile.
 
 To undo everything: `ccskills all`, `cc all`, and restore the `.bak-*` files it
 leaves next to anything it edited.
